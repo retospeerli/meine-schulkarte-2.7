@@ -7,20 +7,32 @@ import {CANTONS,searchRegions,getRegionGeometry,getAdjacentLakeGeometry,fitRegio
 import {createOriginalRasterPdf,colourizeBlock} from './rasterexport.mjs?v=2.7';
 import {wmsGetMapUrl,printedBlockBounds} from './mapservice.mjs?v=2.7';
 import {IncrementalA0Pdf,openLargePdfOutput} from './streamedpdf.mjs?v=2.7';
+import {ContourBookletPdf} from './contourbook.mjs?v=3.2';
 
 const $=id=>document.getElementById(id);
 const sheet=$('sheet'),canvas=$('preview'),ctx=canvas.getContext('2d');
-const inputs=['paper','orientation','east','north','scale','margin','dpi','interval','sampling','stroke','majorEvery'];
+const inputs=['paper','orientation','customWidth','customHeight','east','north','scale','margin','dpi','interval','sampling','stroke','majorEvery'];
 const cache=new Map(),mapPreviewCache=new Map();let mode='karte',contourResult=null,contourLayout=null,aborter=null,renderTimer=null,working=false,selectedRegion=null;
 const MASK_LIGHTEN_ALPHA=.26;
 const abortErr=()=>new DOMException('Abgebrochen','AbortError');
 
 function cfg(){return {
   source:mode==='kontur'?'grau':mode,
-  paper:$('paper').value,orientation:$('orientation').value,
+  paper:$('paper').value,
+  orientation:$('paper').value==='Benutzerdefiniert'
+    ?(Number($('customWidth').value)>Number($('customHeight').value)?'quer':'hoch')
+    :$('orientation').value,
+  customWidth:$('customWidth').value===''?NaN:Number($('customWidth').value),
+  customHeight:$('customHeight').value===''?NaN:Number($('customHeight').value),
   e:Number($('east').value),n:Number($('north').value),scale:Number($('scale').value),
   margin:Number($('margin').value),dpi:Number($('dpi').value)
 };}
+function syncPaperFields(){
+  const custom=$('paper').value==='Benutzerdefiniert';
+  $('customPaperArea').hidden=!custom;
+  $('orientationField').hidden=custom;
+  $('orientation').disabled=custom;
+}
 function status(s,type=''){$('messages').textContent=s;$('messages').className='messages '+type;}
 function errorText(e){return e?.name==='AbortError'?'Abgebrochen.':(e?.message||String(e));}
 function format(n,d=0){return Number(n).toLocaleString('de-CH',{maximumFractionDigits:d});}
@@ -29,8 +41,13 @@ function setMode(m){
   mode=m;document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));
   $('contourSettings').hidden=m!=='kontur';$('contourExports').hidden=!contourResult||m!=='kontur';
   $('rasterExportOptions').hidden=m==='kontur';
-  $('pdfButton').textContent=m==='kontur'?'Höhenlinien-PDF erstellen':'Druck-PDF erstellen';
+  updateContourPdfLabel();
   schedule();
+}
+function updateContourPdfLabel(){
+  $('pdfButton').textContent=mode==='kontur'
+    ? ($('contourBooklet').checked?'Höhenlinien-Büchlein als PDF herunterladen':'Höhenlinien-PDF erstellen')
+    : 'Druck-PDF erstellen';
 }
 function invalidateContours(){contourResult=null;contourLayout=null;$('contourExports').hidden=true;}
 function syncScaleChips(){document.querySelectorAll('#scales button').forEach(b=>b.classList.toggle('picked',Number(b.dataset.scale)===Number($('scale').value)));}
@@ -197,7 +214,7 @@ function draw(){
   const n=mode==='kontur'?'Höhenlinien – swissALTI³D':SOURCES[mode].label;
   $('extentText').textContent=`${(l.groundW/1000).toFixed(2)} × ${(l.groundH/1000).toFixed(2)} km Gelände`;
   $('detailText').textContent=`Zentrum: ${format(l.e)} / ${format(l.n)} · ${n}`;
-  $('paperText').textContent=`${cfg().paper} ${cfg().orientation==='quer'?'quer':'hoch'} · 1:${format(l.scale)}`;
+  $('paperText').textContent=`${cfg().paper==='Benutzerdefiniert'?`Benutzerdefiniert ${format(l.w,1)} × ${format(l.h,1)} mm`:cfg().paper+' '+(cfg().orientation==='quer'?'quer':'hoch')} · 1:${format(l.scale)}`;
   if(mode==='kontur'){
     try{let h=newHeightGrid(l.b,Number($('sampling').value));$('tileText').textContent=`Raster: ${format(h.nx)} × ${format(h.ny)} · ${format(h.nx*h.ny)} Werte · ca. ${format(estimatedHeightTileCount(l.b))} Höhenkacheln (2 m)`;}
     catch(e){$('tileText').textContent=e.message;}
@@ -256,7 +273,13 @@ function saveBlob(data,name,mime){
   const u=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),20000);
 }
-function fileStem(){return `CH_${cfg().paper}_${cfg().orientation}_1-${cfg().scale}_${Math.round(cfg().e)}-${Math.round(cfg().n)}`;}
+function fileStem(){
+  const c=cfg();
+  const size=c.paper==='Benutzerdefiniert'
+    ?`Benutzerdefiniert_${c.customWidth}x${c.customHeight}mm`
+    :`${c.paper}_${c.orientation}`;
+  return `CH_${size}_1-${c.scale}_${Math.round(c.e)}-${Math.round(c.n)}`;
+}
 async function pdfWmsMap(l,signal){
   const style=cartographyForScale(l.scale);
   const total=printPixels(l),chunk=1024;
@@ -390,6 +413,31 @@ async function downloadPdf(){
   await runTask(async signal=>{
     const l=layout(cfg());
     if(mode==='kontur'){
+      if($('contourBooklet').checked){
+        // Den Dateidialog VOR dem asynchronen Geländedownload öffnen,
+        // da Chromium nach einem await die Nutzeraktivierung verlieren kann.
+        const output=await openLargePdfOutput('Graukarton_Hoehenstufen_Buechlein_'+fileStem()+'.pdf',{
+          onProgress:s=>status(s)
+        });
+        let booklet=null;
+        try{
+          const result=contourResult||await prepareContours(signal);
+          if(signal.aborted)throw abortErr();
+          booklet=new ContourBookletPdf(output.sink,l,result,{
+            strokeMm:Number($('stroke').value),
+            title:'Graukarton Hoehenstufen 1:'+l.scale,
+            onProgress:s=>status(s)
+          });
+          const info=await booklet.create(signal);
+          if(output.reveal)await output.reveal();
+          status(`Höhenlinien-Büchlein erstellt: ${info.pages} Seiten, Blatt 1 Übersicht und danach je eine Höhenstufe mit Relief-Rand und Höhenzahl, ${l.w} × ${l.h} mm, Massstab 1:${format(l.scale)}. Druck bei 100 %.`, 'success');
+        }catch(e){
+          if(booklet)await booklet.abort().catch(()=>{});
+          else await output.sink.abort().catch(()=>{});
+          throw e;
+        }
+        return;
+      }
       const result=contourResult||await prepareContours(signal);
       if(signal.aborted)throw abortErr();status('Erzeuge Vektor-PDF …');
       const pdf=pdfContour(l,result);pdf.save('Hoehenlinien_'+fileStem()+'.pdf');
@@ -543,8 +591,14 @@ $('mapFiles').addEventListener('change',()=>{
 });
 
 for(const id of inputs){
-  $(id).addEventListener('change',()=>{if(!['stroke','majorEvery'].includes(id))invalidateContours();schedule();});
-  $(id).addEventListener('input',()=>{if(id!=='stroke'&&id!=='majorEvery')invalidateContours();schedule();});
+  $(id).addEventListener('change',()=>{
+    if(id==='paper')syncPaperFields();
+    if(!['stroke','majorEvery'].includes(id))invalidateContours();schedule();
+  });
+  $(id).addEventListener('input',()=>{
+    if(id==='paper')syncPaperFields();
+    if(id!=='stroke'&&id!=='majorEvery')invalidateContours();schedule();
+  });
 }
 for(const btn of document.querySelectorAll('.mode'))btn.addEventListener('click',()=>setMode(btn.dataset.mode));
 for(const btn of document.querySelectorAll('#scales button'))btn.addEventListener('click',()=>{$('scale').value=btn.dataset.scale;invalidateContours();schedule();});
@@ -555,6 +609,7 @@ $('zoomIn').addEventListener('click',()=>{$('scale').value=Math.max((mode==='kar
 $('zoomOut').addEventListener('click',()=>{$('scale').value=Math.min((mode==='karte'||mode==='grau')?1000000:2500000,Math.round(cfg().scale*1.5/100)*100);invalidateContours();schedule();});
 $('makeContours').addEventListener('click',()=>runTask(prepareContours));
 $('pdfButton').addEventListener('click',downloadPdf);
+$('contourBooklet').addEventListener('change',updateContourPdfLabel);
 $('svgAll').addEventListener('click',downloadSvg);
 $('zipLevels').addEventListener('click',downloadStageZip);
 $('cancel').addEventListener('click',()=>aborter?.abort());
@@ -571,4 +626,5 @@ canvas.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel'])canvas.addEventListener(event,()=>drag=null);
 canvas.addEventListener('wheel',e=>{e.preventDefault();$('scale').value=Math.max((mode==='karte'||mode==='grau')?10000:100,Math.min((mode==='karte'||mode==='grau')?1000000:2500000,Math.round(cfg().scale*(e.deltaY>0?1.18:1/1.18)/100)*100));invalidateContours();schedule();},{passive:false});
 window.addEventListener('resize',()=>schedule());
+syncPaperFields();
 schedule(false);

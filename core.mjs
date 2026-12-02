@@ -15,12 +15,20 @@ export const SOURCES = Object.freeze({
   grau: {id:'ch.swisstopo.pixelkarte-farbe-pk25.noscale',label:'Landeskarte (grau)',ext:'jpeg',lastZoom:23},
   luftbild: {id:'ch.swisstopo.swissimage',label:'SWISSIMAGE Luftbild',ext:'jpeg',lastZoom:28}
 });
-export function dimensions(paper='A4',orientation='quer') {
+export function dimensions(paper='A4',orientation='quer',customWidth,customHeight) {
+  if(paper==='Benutzerdefiniert'){
+    // Width and height are the exact finished page dimensions in millimetres;
+    // for custom sheets, orientation is determined by these values, not swapped.
+    const w=Number(customWidth),h=Number(customHeight);
+    if(!Number.isFinite(w)||!Number.isFinite(h)||w<20||h<20||w>5000||h>5000)
+      throw new Error('Benutzerdefiniertes Format: Breite und Höhe zwischen 20 und 5000 mm eingeben.');
+    return [w,h];
+  }
   const p=PAPER[paper]; if(!p) throw new Error('Ungültiges Papierformat');
   return orientation==='quer'?[p[1],p[0]]:[p[0],p[1]];
 }
 export function layout(config) {
-  const [w,h]=dimensions(config.paper,config.orientation);
+  const [w,h]=dimensions(config.paper,config.orientation,config.customWidth,config.customHeight);
   const margin=Number(config.margin), scale=Number(config.scale), dpi=Number(config.dpi);
   const e=Number(config.e),n=Number(config.n);
   if(!(Number.isFinite(margin)&&margin>=0&&margin*2<Math.min(w,h))) throw new Error('Ungültiger Seitenrand');

@@ -162,3 +162,17 @@ wird beim Abschluss geschrieben. Keine komplette A0-Rasterfläche wird angelegt.
 COG-Downloads sowie ein A0-Drucker-Workflow können in der Entwicklungsumgebung
 nicht end-to-end ausgeführt werden. Die internen Tests prüfen PDF-Struktur,
 Seitengeometrie, Quellwahl und Simulation von Blöcken.
+
+
+## Version 3.2 – Optionales Höhenlinien-Büchlein
+
+Im Modus **Höhenlinien** kann die Checkbox **«PDF als Höhenlinien-Büchlein»** aktiviert werden. Der normale PDF-Export erstellt dann ein **mehrseitiges Vektor-PDF**, dessen Seiten aufsteigend nach Höhe sortiert sind. Alle einzelnen Kurven einer Höhenstufe (auch getrennte Hügel/Insellinien) liegen **zusammen auf derselben Seite**; die nächste Höhenstufe erhält die nächste Seite.
+
+Alle Seiten behalten dasselbe DIN-Format, dieselbe Orientierung, dieselbe LV95-Kartenausdehnung und denselben Druckmassstab. Die Linienstärke wird aus den vorhandenen Einstellungen übernommen; Höhenangabe und Seitenzahl stehen bei mindestens 5 mm Rand ausserhalb der Kartenfläche. Die Ausgabe wird direkt als PDF-1.4-Dateistrom geschrieben, auch für A0 und viele Höhenstufen; das gesamte Büchlein liegt nicht auf einmal im Arbeitsspeicher. Chrome/Edge bietet einen direkten Speicherdialog, andere kompatible Browser nutzen den temporären OPFS-Speicher.
+
+**Ohne Häkchen** wird weiterhin wie bisher das Gesamt-PDF erzeugt. Der vorhandene SVG-Gesamtexport und die ZIP-Datei mit einzelnen SVG-Stufen bleiben bestehen. Das Büchlein enthält exakte *Höhenlinien* als Vektoren, aber noch keine automatisch geschlossenen Karton-Ausschnittflächen. Alle Seiten bei **100 % / tatsächliche Grösse** drucken.
+
+
+## Version 3.2: Benutzerdefinierte Papierformate
+
+Neben DIN A5 bis A0 steht in der Papierauswahl neu **Benutzerdefiniert** zur Verfügung. Nach Auswahl Breite und Höhe in Millimetern eingeben (je 20–5000 mm, Zehntelmillimeter möglich). Diese Masse werden direkt für Vorschau, PDF, SVG und Reliefschablonen übernommen. Bei benutzerdefinierten Formaten legt Breite × Höhe die Ausrichtung fest; bei DIN bleibt Hoch-/Querformat wählbar. Der Kartenmassstab und die Auswahl der swisstopo-Kartenserie werden **nicht** geändert. Grossformatige Exporte sind weiterhin durch Browserressourcen, Datenverfügbarkeit und die technischen Drucklimits der Ausgabegeräte beschränkt. Bei der Druckerei auf 100 % / tatsächliche Grösse drucken.
